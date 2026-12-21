@@ -1,0 +1,29 @@
+---
+- name: Install movie nftables rules
+  ansible.builtin.template:
+    src: movie.nft.j2
+    dest: /etc/nftables/movie.nft
+    owner: root
+    group: root
+    mode: "0600"
+    validate: /usr/sbin/nft -c -f %s
+  notify: Reload nftables
+
+- name: Make nftables.service load our rules at boot
+  ansible.builtin.lineinfile:
+    path: /etc/sysconfig/nftables.conf
+    line: include "/etc/nftables/movie.nft"
+    create: true
+    owner: root
+    group: root
+    mode: "0600"
+  notify: Reload nftables
+
+- name: Enable and start nftables
+  ansible.builtin.systemd_service:
+    name: nftables
+    enabled: true
+    state: started
+
+- name: Apply pending firewall changes now
+  ansible.builtin.meta: flush_handlers

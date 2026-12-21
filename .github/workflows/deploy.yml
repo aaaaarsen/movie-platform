@@ -1,0 +1,56 @@
+---
+name: Deploy
+
+# Manual, approval-gated deployment of a chosen image tag to the VM.
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Image tag to deploy (e.g. sha-abc1234 or 1.0.0)"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production # configure required reviewers on this environment
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ansible-core
+      - run: ansible-galaxy collection install -r ansible/requirements.yml
+      - name: Prepare SSH, inventory and vault password
+        working-directory: ansible
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          VAULT_PASS: ${{ secrets.ANSIBLE_VAULT_PASSWORD }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          BUCKET: ${{ secrets.BACKUP_BUCKET }}
+        run: |
+          install -m 600 /dev/null ~/deploy_key && printf '%s\n' "$SSH_KEY" > ~/deploy_key
+          install -m 600 /dev/null .vault_pass && printf '%s' "$VAULT_PASS" > .vault_pass
+          cat > inventory/hosts.ini <<EOF
+          [movie]
+          prod ansible_host=${HOST}
+
+          [movie:vars]
+          ansible_user=fedora
+          ansible_ssh_private_key_file=~/deploy_key
+          ansible_python_interpreter=/usr/bin/python3
+          backup_bucket=${BUCKET}
+          aws_region=eu-central-1
+          EOF
+      - name: Deploy
+        working-directory: ansible
+        run: ansible-playbook site.yml --vault-password-file .vault_pass -e app_tag=${{ inputs.image_tag }}
+      - name: Smoke test
+        working-directory: ansible
+        run: ansible-playbook smoke_test.yml --vault-password-file .vault_pass -e app_tag=${{ inputs.image_tag }}

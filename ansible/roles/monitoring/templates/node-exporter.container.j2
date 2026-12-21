@@ -1,0 +1,22 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Prometheus node exporter
+
+[Container]
+Image={{ node_exporter_image }}
+ContainerName=node-exporter
+Network=movie.network
+PodmanArgs=--pid=host
+Volume=/:/host:ro,rslave
+Exec=--path.rootfs=/host
+# Reading the host filesystem needs the SELinux label separation lifted for this
+# one read-only metrics container; it has no published ports and no capabilities.
+SecurityLabelDisable=true
+NoNewPrivileges=true
+DropCapability=ALL
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

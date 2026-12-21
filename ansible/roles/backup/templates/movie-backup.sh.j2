@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# {{ ansible_managed }}
+# Logical PostgreSQL backup: dump -> integrity check -> local retention -> S3.
+set -euo pipefail
+
+BACKUP_DIR="{{ backup_dir }}"
+KEEP_DAYS="{{ backup_keep_local_days }}"
+BUCKET="{{ backup_bucket | default('') }}"
+REGION="{{ aws_region | default('eu-central-1') }}"
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+FILE="${BACKUP_DIR}/movie-${STAMP}.dump"
+
+umask 077
+echo "[backup] dumping {{ db_name }} -> ${FILE}"
+podman exec movie-db pg_dump -U {{ db_user }} -d {{ db_name }} --format=custom --compress=6 > "${FILE}"
+
+# A dump that cannot be listed is not a backup.
+podman exec -i movie-db pg_restore --list < "${FILE}" > /dev/null
+echo "[backup] dump verified ($(stat -c %s "${FILE}") bytes)"
+sha256sum "${FILE}" > "${FILE}.sha256"
+
+if [ -n "${BUCKET}" ]; then
+  echo "[backup] uploading to s3://${BUCKET}/postgres/"
+  aws s3 cp "${FILE}" "s3://${BUCKET}/postgres/$(basename "${FILE}")" --region "${REGION}" --sse AES256 --only-show-errors
+  aws s3 cp "${FILE}.sha256" "s3://${BUCKET}/postgres/$(basename "${FILE}").sha256" --region "${REGION}" --sse AES256 --only-show-errors
+else
+  echo "[backup] no backup_bucket configured, keeping local copy only"
+fi
+
+find "${BACKUP_DIR}" -name 'movie-*.dump*' -mtime +"${KEEP_DAYS}" -delete
+echo "[backup] done"

@@ -1,0 +1,50 @@
+---
+- name: Install nginx
+  ansible.builtin.dnf:
+    name: nginx
+    state: present
+
+- name: Allow nginx to proxy to local backends (SELinux)
+  ansible.posix.seboolean:
+    name: httpd_can_network_connect
+    state: true
+    persistent: true
+
+- name: Generate a self-signed certificate (replace with a real one for a domain)
+  ansible.builtin.command: >
+    openssl req -x509 -nodes -newkey rsa:3072 -sha256 -days 365
+    -subj "/CN={{ domain_name | default(ansible_host, true) | default('movie.local', true) }}"
+    -keyout {{ tls_key }} -out {{ tls_cert }}
+  args:
+    creates: "{{ tls_cert }}"
+  notify: Restart nginx
+
+- name: Restrict private key permissions
+  ansible.builtin.file:
+    path: "{{ tls_key }}"
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Restore SELinux contexts on the certificate files
+  ansible.builtin.command: "restorecon {{ tls_cert }} {{ tls_key }}"
+  changed_when: false
+
+- name: Install nginx main configuration
+  ansible.builtin.template:
+    src: nginx.conf.j2
+    dest: /etc/nginx/nginx.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/nginx -t -c %s
+  notify: Reload nginx
+
+- name: Enable and start nginx
+  ansible.builtin.systemd_service:
+    name: nginx
+    enabled: true
+    state: started
+
+- name: Apply pending nginx changes now
+  ansible.builtin.meta: flush_handlers

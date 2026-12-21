@@ -1,0 +1,95 @@
+---
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    name: Go vet and tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache-dependency-path: app/go.sum
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test ./...
+
+  infra:
+    name: OpenTofu fmt and validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.8.8
+      - run: tofu fmt -check -recursive
+        working-directory: tofu
+      - run: tofu init -backend=false
+        working-directory: tofu
+      - run: tofu validate
+        working-directory: tofu
+        env:
+          TF_VAR_admin_cidrs: '["203.0.113.7/32"]'
+
+  ansible:
+    name: yamllint, ansible-lint, syntax check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ansible-core ansible-lint yamllint
+      - run: ansible-galaxy collection install -r ansible/requirements.yml
+      - run: yamllint -c .yamllint ansible .github
+      - name: Syntax check with throw-away secrets
+        working-directory: ansible
+        run: |
+          cp inventory/hosts.ini.example inventory/hosts.ini
+          printf -- '---\nvault_db_password: "0123456789abcdef0123456789abcdef"\nvault_grafana_admin_password: "grafana-admin-pass1"\n' > group_vars/all/vault.yml
+          for pb in site destroy smoke_test restore_test; do ansible-playbook --syntax-check "$pb.yml"; done
+          ansible-lint
+
+  image:
+    name: Build and push container image
+    needs: [app, infra, ansible]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/movie-api
+          tags: |
+            type=sha,prefix=sha-,format=short
+            type=semver,pattern={{version}}
+            type=raw,value=latest,enable={{is_default_branch}}
+      - uses: docker/build-push-action@v6
+        with:
+          context: app
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

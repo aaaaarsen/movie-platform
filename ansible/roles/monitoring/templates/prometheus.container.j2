@@ -1,0 +1,22 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Prometheus
+After=movie-app.service
+
+[Container]
+Image={{ prometheus_image }}
+ContainerName=prometheus
+Network=movie.network
+Volume={{ stack_dir }}/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro,Z
+Volume={{ stack_dir }}/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro,Z
+Volume=prometheus-data.volume:/prometheus
+Exec=--config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --storage.tsdb.retention.time={{ prometheus_retention }} --web.enable-lifecycle
+# Not published: only Grafana (same network) talks to it.
+NoNewPrivileges=true
+DropCapability=ALL
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

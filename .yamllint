@@ -1,0 +1,10 @@
+extends: default
+rules:
+  line-length: disable
+  truthy:
+    allowed-values: ["true", "false", "on"]
+  comments:
+    min-spaces-from-content: 1
+  document-start: enable
+  braces:
+    max-spaces-inside: 1

@@ -1,0 +1,96 @@
+---
+- name: Create monitoring config directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ stack_dir }}/prometheus"
+    - "{{ stack_dir }}/grafana"
+    - "{{ stack_dir }}/grafana/provisioning/datasources"
+    - "{{ stack_dir }}/grafana/provisioning/dashboards"
+    - "{{ stack_dir }}/grafana/dashboards"
+
+- name: Prometheus configuration and alert rules
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ stack_dir }}/prometheus/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - { src: prometheus.yml.j2, dest: prometheus.yml }
+    - { src: alerts.yml.j2, dest: alerts.yml }
+  notify: Restart prometheus
+
+- name: Grafana provisioning (datasource, dashboard provider)
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ stack_dir }}/grafana/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - { src: grafana-datasource.yml.j2, dest: provisioning/datasources/prometheus.yml }
+    - { src: grafana-dashboards.yml.j2, dest: provisioning/dashboards/provider.yml }
+  notify: Restart grafana
+
+- name: Grafana dashboard JSON
+  ansible.builtin.copy:
+    src: movie-dashboard.json
+    dest: "{{ stack_dir }}/grafana/dashboards/movie-dashboard.json"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart grafana
+
+- name: Grafana environment file (admin password)
+  ansible.builtin.template:
+    src: grafana.env.j2
+    dest: "{{ stack_dir }}/grafana.env"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  notify: Restart grafana
+
+- name: Install monitoring Quadlet units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "{{ quadlet_dir }}/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - prometheus-data.volume
+    - grafana-data.volume
+    - prometheus.container
+    - grafana.container
+    - node-exporter.container
+
+- name: Reload systemd so Quadlet generates the monitoring services
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Pull monitoring images
+  ansible.builtin.command: "podman pull {{ item }}"
+  loop:
+    - "{{ prometheus_image }}"
+    - "{{ grafana_image }}"
+    - "{{ node_exporter_image }}"
+  register: monitoring_pull
+  changed_when: "'Copying' in monitoring_pull.stderr or 'Writing' in monitoring_pull.stderr"
+  retries: 3
+  delay: 5
+  until: monitoring_pull is succeeded
+
+- name: Start monitoring services
+  ansible.builtin.systemd_service:
+    name: "{{ item }}.service"
+    state: started
+  loop:
+    - node-exporter
+    - prometheus
+    - grafana

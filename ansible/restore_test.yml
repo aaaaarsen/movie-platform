@@ -1,0 +1,21 @@
+---
+# Disaster-recovery drill: take a fresh backup, restore it into a scratch
+# database and compare row counts with the live database.
+- name: Backup and restore verification
+  hosts: movie
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Run a backup now
+      ansible.builtin.command: /usr/local/sbin/movie-backup.sh
+      register: backup
+      changed_when: true
+
+    - name: Restore the newest dump into a scratch database
+      ansible.builtin.command: /usr/local/sbin/movie-restore-check.sh
+      register: restore
+      changed_when: false
+
+    - name: Show result
+      ansible.builtin.debug:
+        msg: "{{ (backup.stdout_lines | last) }} / {{ (restore.stdout_lines | last) }}"

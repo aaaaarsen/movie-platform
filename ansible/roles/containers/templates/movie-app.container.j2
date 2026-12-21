@@ -1,0 +1,29 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Movie API (Go)
+Requires=movie-db.service
+After=movie-db.service
+
+[Container]
+Image={{ app_image }}:{{ app_tag }}
+ContainerName=movie-app
+Network=movie.network
+EnvironmentFile={{ stack_dir }}/app.env
+# Loopback only: nginx is the single public entry point.
+PublishPort=127.0.0.1:{{ app_port }}:{{ app_port }}
+HealthCmd=wget -q -O /dev/null http://127.0.0.1:{{ app_port }}/health
+HealthInterval=15s
+HealthTimeout=3s
+HealthRetries=3
+HealthStartPeriod=10s
+ReadOnly=true
+Tmpfs=/tmp
+NoNewPrivileges=true
+DropCapability=ALL
+
+[Service]
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

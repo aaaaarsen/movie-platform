@@ -1,0 +1,12 @@
+# Optional: remote state in S3 (recommended for teams / CI).
+# 1. Create the bucket once (versioned, encrypted) and a DynamoDB table "tofu-locks" with hash key "LockID".
+# 2. Copy this file to backend.tf and run: tofu init -migrate-state
+terraform {
+  backend "s3" {
+    bucket         = "REPLACE-ME-tofu-state"
+    key            = "movie-platform/terraform.tfstate"
+    region         = "eu-central-1"
+    dynamodb_table = "tofu-locks"
+    encrypt        = true
+  }
+}

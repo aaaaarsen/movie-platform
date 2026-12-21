@@ -1,0 +1,23 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Grafana
+After=prometheus.service
+
+[Container]
+Image={{ grafana_image }}
+ContainerName=grafana
+Network=movie.network
+EnvironmentFile={{ stack_dir }}/grafana.env
+Volume=grafana-data.volume:/var/lib/grafana
+Volume={{ stack_dir }}/grafana/provisioning:/etc/grafana/provisioning:ro,Z
+Volume={{ stack_dir }}/grafana/dashboards:/var/lib/grafana-dashboards:ro,Z
+# Loopback only: reached through nginx at /grafana/.
+PublishPort=127.0.0.1:{{ grafana_port }}:3000
+NoNewPrivileges=true
+DropCapability=ALL
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

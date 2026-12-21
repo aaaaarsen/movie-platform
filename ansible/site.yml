@@ -1,0 +1,19 @@
+---
+- name: Deploy the movie platform (full stack from scratch)
+  hosts: movie
+  become: true
+  roles:
+    - role: common
+      tags: [common]
+    - role: hardening
+      tags: [hardening]
+    - role: firewall
+      tags: [firewall]
+    - role: containers
+      tags: [containers]
+    - role: monitoring
+      tags: [monitoring]
+    - role: nginx
+      tags: [nginx]
+    - role: backup
+      tags: [backup]

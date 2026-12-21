@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# {{ ansible_managed }}
+# Restores the newest local dump into a scratch database and compares row counts
+# with the live database. Proves the backups are actually restorable.
+set -euo pipefail
+
+BACKUP_DIR="{{ backup_dir }}"
+SCRATCH="movies_restore_check"
+PSQL=(podman exec -i movie-db psql -U {{ db_user }} -v ON_ERROR_STOP=1 -tA)
+
+LATEST="$(ls -1t "${BACKUP_DIR}"/movie-*.dump 2>/dev/null | head -n1 || true)"
+[ -n "${LATEST}" ] || { echo "[restore-check] no dump found in ${BACKUP_DIR}" >&2; exit 1; }
+echo "[restore-check] using ${LATEST}"
+
+cleanup() { "${PSQL[@]}" -d postgres -c "DROP DATABASE IF EXISTS ${SCRATCH}" >/dev/null 2>&1 || true; }
+trap cleanup EXIT
+
+cleanup
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ${SCRATCH}" >/dev/null
+podman exec -i movie-db pg_restore -U {{ db_user }} -d "${SCRATCH}" --no-owner < "${LATEST}"
+
+LIVE="$("${PSQL[@]}" -d {{ db_name }} -c 'SELECT count(*) FROM movies')"
+REST="$("${PSQL[@]}" -d "${SCRATCH}" -c 'SELECT count(*) FROM movies')"
+echo "[restore-check] movies: live=${LIVE} restored=${REST}"
+
+# The dump may be a little older than the live data, never newer.
+if [ "${REST}" -le 0 ] || [ "${REST}" -gt "${LIVE}" ]; then
+  echo "[restore-check] FAILED" >&2
+  exit 1
+fi
+echo "[restore-check] OK"

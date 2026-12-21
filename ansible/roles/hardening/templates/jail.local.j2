@@ -1,0 +1,12 @@
+# {{ ansible_managed }}
+[DEFAULT]
+backend  = systemd
+banaction = nftables-multiport
+banaction_allports = nftables-allports
+bantime  = {{ fail2ban_bantime }}
+findtime = 10m
+maxretry = {{ fail2ban_maxretry }}
+
+[sshd]
+enabled = true
+port    = {{ ssh_port }}

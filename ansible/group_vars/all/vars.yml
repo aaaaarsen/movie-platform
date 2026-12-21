@@ -1,0 +1,36 @@
+---
+# ---- application -------------------------------------------------------------
+app_image: docker.io/aaaaarsen/movie-api
+app_tag: "1.0.0"                      # override: -e app_tag=sha-abc1234
+app_port: 8081
+db_name: movies_db
+db_user: movie_user
+postgres_image: docker.io/library/postgres:16-alpine
+
+# ---- paths -------------------------------------------------------------------
+stack_dir: /opt/movie-stack
+quadlet_dir: /etc/containers/systemd
+backup_dir: /var/backups/movie
+backup_keep_local_days: 7
+
+# ---- edge / TLS --------------------------------------------------------------
+# Leave empty to answer for any host name (self-signed certificate on the IP).
+domain_name: ""
+tls_cert: /etc/pki/tls/certs/movie-selfsigned.crt
+tls_key: /etc/pki/tls/private/movie-selfsigned.key
+
+# ---- monitoring --------------------------------------------------------------
+prometheus_image: docker.io/prom/prometheus:v2.54.1
+grafana_image: docker.io/grafana/grafana:11.2.0
+node_exporter_image: quay.io/prometheus/node-exporter:v1.8.2
+prometheus_retention: 15d
+grafana_port: 3000
+
+# ---- hardening ---------------------------------------------------------------
+ssh_port: 22
+fail2ban_maxretry: 5
+fail2ban_bantime: 1h
+
+# ---- secrets (defined in group_vars/all/vault.yml, encrypted with ansible-vault)
+db_password: "{{ vault_db_password }}"
+grafana_admin_password: "{{ vault_grafana_admin_password }}"

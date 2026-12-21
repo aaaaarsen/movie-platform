@@ -1,0 +1,12 @@
+---
+- name: Restart movie-db
+  ansible.builtin.systemd_service:
+    name: movie-db.service
+    state: restarted
+    daemon_reload: true
+
+- name: Restart movie-app
+  ansible.builtin.systemd_service:
+    name: movie-app.service
+    state: restarted
+    daemon_reload: true

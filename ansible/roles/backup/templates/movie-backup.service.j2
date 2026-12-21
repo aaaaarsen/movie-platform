@@ -1,0 +1,12 @@
+# {{ ansible_managed }}
+[Unit]
+Description=PostgreSQL backup for the movie platform
+After=movie-db.service
+Requires=movie-db.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/movie-backup.sh
+NoNewPrivileges=true
+ProtectHome=true
+PrivateTmp=true

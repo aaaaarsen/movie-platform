@@ -1,0 +1,42 @@
+---
+- name: Install base packages
+  ansible.builtin.dnf:
+    name:
+      - podman
+      - nftables
+      - curl
+      - openssl
+      - chrony
+      - policycoreutils-python-utils
+      - python3-libselinux
+      - awscli2
+    state: present
+    update_cache: true
+
+- name: Enable time synchronisation
+  ansible.builtin.systemd_service:
+    name: chronyd
+    enabled: true
+    state: started
+
+- name: Assert SELinux is enforcing (we rely on it, never disable it)
+  ansible.builtin.command: getenforce
+  register: common_selinux_mode
+  changed_when: false
+  failed_when: common_selinux_mode.stdout != 'Enforcing'
+
+- name: Create stack directory
+  ansible.builtin.file:
+    path: "{{ stack_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Create Quadlet directory
+  ansible.builtin.file:
+    path: "{{ quadlet_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"

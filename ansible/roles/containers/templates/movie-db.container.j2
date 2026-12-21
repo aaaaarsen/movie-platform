@@ -1,0 +1,29 @@
+# {{ ansible_managed }}
+[Unit]
+Description=PostgreSQL for the movie platform
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+Image={{ postgres_image }}
+ContainerName=movie-db
+Network=movie.network
+EnvironmentFile={{ stack_dir }}/db.env
+Volume=movie-pgdata.volume:/var/lib/postgresql/data
+# No PublishPort: the database is reachable only from containers on movie-net.
+HealthCmd=pg_isready -U {{ db_user }} -d {{ db_name }}
+HealthInterval=10s
+HealthTimeout=5s
+HealthRetries=5
+HealthStartPeriod=30s
+NoNewPrivileges=true
+DropCapability=ALL
+# The postgres entrypoint chowns its data dir and then drops to the postgres user.
+AddCapability=CHOWN DAC_OVERRIDE FOWNER SETUID SETGID
+
+[Service]
+Restart=always
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,73 @@
+---
+# Removes the application stack from the VM. The VM itself is destroyed with
+# `tofu destroy`. Data is kept unless you opt in:
+#   ansible-playbook destroy.yml -e confirm_destroy=yes [-e purge_data=true] [-e purge_backups=true]
+- name: Tear down the movie platform
+  hosts: movie
+  become: true
+  gather_facts: false
+  vars:
+    purge_data: false
+    purge_backups: false
+  tasks:
+    - name: Refuse to run without explicit confirmation
+      ansible.builtin.assert:
+        that: confirm_destroy | default('no') == 'yes'
+        fail_msg: "Add -e confirm_destroy=yes to confirm teardown."
+        quiet: true
+
+    - name: Stop and disable services
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        state: stopped
+        enabled: false
+      loop:
+        - nginx.service
+        - movie-backup.timer
+        - grafana.service
+        - prometheus.service
+        - node-exporter.service
+        - movie-app.service
+        - movie-db.service
+      failed_when: false
+
+    - name: Remove Quadlet units, backup units and nginx config
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ quadlet_dir }}/movie.network"
+        - "{{ quadlet_dir }}/movie-pgdata.volume"
+        - "{{ quadlet_dir }}/movie-db.container"
+        - "{{ quadlet_dir }}/movie-app.container"
+        - "{{ quadlet_dir }}/prometheus-data.volume"
+        - "{{ quadlet_dir }}/grafana-data.volume"
+        - "{{ quadlet_dir }}/prometheus.container"
+        - "{{ quadlet_dir }}/grafana.container"
+        - "{{ quadlet_dir }}/node-exporter.container"
+        - /etc/systemd/system/movie-backup.service
+        - /etc/systemd/system/movie-backup.timer
+        - /usr/local/sbin/movie-backup.sh
+        - /usr/local/sbin/movie-restore-check.sh
+        - "{{ stack_dir }}"
+
+    - name: Reload systemd
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+
+    - name: Remove containers and network
+      ansible.builtin.shell: |
+        podman rm -f movie-app movie-db prometheus grafana node-exporter 2>/dev/null || true
+        podman network rm -f movie-net 2>/dev/null || true
+      changed_when: true
+
+    - name: Delete data volumes (only with purge_data=true)
+      ansible.builtin.shell: "podman volume rm -f movie-pgdata prometheus-data grafana-data || true"
+      changed_when: true
+      when: purge_data | bool
+
+    - name: Delete local backups (only with purge_backups=true)
+      ansible.builtin.file:
+        path: "{{ backup_dir }}"
+        state: absent
+      when: purge_backups | bool
